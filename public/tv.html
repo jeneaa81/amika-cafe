@@ -1545,12 +1545,28 @@
     var SUPABASE_URL = 'https://ildagazsbdtgjlzlkfaq.supabase.co';
     var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlsZGFnYXpzYmR0Z2psemxrZmFxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI1NzA3NDgsImV4cCI6MjEwODE0Njc0OH0.BSGfGWuXT7HNfsCjmUbeisbcGzXs0FJvUHMz5lC-FeQ';
 
+    var cloudRowStamp = null;   // updated_at of the last fully downloaded row
+    var cloudFailCount = 0;     // consecutive failed cloud requests (drives backoff)
+    var cloudSkipTicks = 0;     // 15s ticks to skip after failures
+
+    function noteCloudResult(ok) {
+      if (ok) {
+        cloudFailCount = 0;
+        cloudSkipTicks = 0;
+      } else {
+        cloudFailCount++;
+        // exponential backoff: 30s, 60s, 2m, 4m, 8m, max 10m
+        cloudSkipTicks = Math.min(40, Math.pow(2, cloudFailCount));
+      }
+    }
+
     function parseAndApplySupabaseRows(responseText, showNotification) {
       try {
         var rows = JSON.parse(responseText);
         if (rows && rows.length > 0 && rows[0].config) {
           var cfg = rows[0].config;
           if (cfg && cfg.coffeeItems && cfg.dessertItems && cfg.slides) {
+            cloudRowStamp = rows[0].updated_at || null;
             hasSyncedFromCloud = true;
             updateCloudIndicator();
             if (!boardConfig.updatedAt || !cfg.updatedAt || cfg.updatedAt >= boardConfig.updatedAt) {
@@ -1579,6 +1595,37 @@
       } catch (e) {}
     }
 
+    // Lightweight change detector: asks only for updated_at (~100 bytes) instead of the whole
+    // config (>150 KB with slide images). The full config is downloaded only when it changed.
+    function pollCloudVersion() {
+      try {
+        var xhr = new XMLHttpRequest();
+        var url = SUPABASE_URL +
+          '/rest/v1/menu_config?id=eq.current&select=updated_at&apikey=' + encodeURIComponent(SUPABASE_ANON_KEY);
+        xhr.open('GET', url, true);
+        xhr.timeout = 12000;
+        xhr.onreadystatechange = function() {
+          if (xhr.readyState !== 4) return;
+          if (xhr.status === 200) {
+            noteCloudResult(true);
+            try {
+              var rows = JSON.parse(xhr.responseText);
+              var stamp = rows && rows.length > 0 ? rows[0].updated_at : null;
+              if (stamp && stamp !== cloudRowStamp) {
+                tvLog('cloud changed -> full sync');
+                fetchSupabaseConfig(false);
+              }
+            } catch (e) {}
+          } else {
+            noteCloudResult(false);
+          }
+        };
+        xhr.send();
+      } catch (e) {
+        noteCloudResult(false);
+      }
+    }
+
     function fetchSupabaseConfig(showNotification) {
       try {
         var xhr = new XMLHttpRequest();
@@ -1590,11 +1637,17 @@
         xhr.onreadystatechange = function() {
           if (xhr.readyState === 4) {
             if (xhr.status === 200) {
+              noteCloudResult(true);
               if (!parseAndApplySupabaseRows(xhr.responseText, showNotification)) {
                 fetchSupabaseWithHeadersFallback(showNotification);
               }
-            } else {
+            } else if (xhr.status === 0 || xhr.status === 400 || xhr.status === 401) {
+              // possible old-browser problem with query-string apikey: retry once with headers
               fetchSupabaseWithHeadersFallback(showNotification);
+            } else {
+              // 402 (quota), 429, 5xx: do NOT double the traffic, back off instead
+              tvLog('cloud http ' + xhr.status + ' -> backoff');
+              noteCloudResult(false);
             }
           }
         };
@@ -1656,7 +1709,7 @@
     // panel can see what is happening on the TV without anyone being in the cafe.
     // Keep TV_BUILD in sync with EXPECTED_TV_BUILD in src/utils/tvTelemetry.ts
     // (enforced by scripts/verify_tv.cjs).
-    var TV_BUILD = '2026.12.11-xmas-1';
+    var TV_BUILD = '2026.12.11-xmas-2';
     var TV_STATUS_TOPIC = 'amika_cricova_tv_status';
     var TV_STATUS_ENDPOINTS = [
       'https://ntfy.adminforge.de/' + TV_STATUS_TOPIC,
@@ -3227,23 +3280,28 @@
         }
       }, 7000);
 
-      // Fast retry (every 15s) while Wi-Fi / TV is still booting; gentle 60s sync once connected
+      // Fast retry (every 15s) only until the first successful download; afterwards a cheap
+      // version check (updated_at only) every 60s. Failures back off exponentially (max 10 min).
       var tickCounter = 0;
       setInterval(function() {
         tickCounter++;
-        if (!hasSyncedFromCloud || tickCounter % 4 === 0) {
+        if (cloudSkipTicks > 0) { cloudSkipTicks--; return; }
+        if (!hasSyncedFromCloud) {
           fetchSupabaseConfig(false);
+        } else if (tickCounter % 4 === 0) {
+          pollCloudVersion();
         }
       }, 15000);
 
       window.addEventListener('online', function() {
-        fetchSupabaseConfig(false);
+        cloudSkipTicks = 0;
+        if (hasSyncedFromCloud) { pollCloudVersion(); } else { fetchSupabaseConfig(false); }
         checkRecentCloudConfig();
       });
 
       document.addEventListener('visibilitychange', function() {
-        if (!document.hidden) {
-          fetchSupabaseConfig(false);
+        if (!document.hidden && cloudSkipTicks === 0) {
+          if (hasSyncedFromCloud) { pollCloudVersion(); } else { fetchSupabaseConfig(false); }
         }
       });
     }

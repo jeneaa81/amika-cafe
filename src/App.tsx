@@ -120,6 +120,8 @@ export function App() {
     let isMounted = true;
 
     const syncOrders = async () => {
+      // Do not burn Supabase egress for hidden tabs / sleeping tablets
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const cloudOrders = await fetchActiveOrdersFromSupabase();
         if (isMounted && Array.isArray(cloudOrders)) {
