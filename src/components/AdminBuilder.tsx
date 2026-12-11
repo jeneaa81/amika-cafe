@@ -58,7 +58,7 @@ import {
   Radio,
   ExternalLink,
 } from 'lucide-react';
-import { parseYouTubeUrl, YOUTUBE_STREAM_PRESETS } from '../utils/youtube';
+import { parseYouTubeUrl, YOUTUBE_STREAM_PRESETS, CHRISTMAS_RADIO_PRESETS } from '../utils/youtube';
 import { TvDiagnosticsPanel } from './TvDiagnosticsPanel';
 
 const ADMIN_PASS_STORAGE_KEY = 'amika_admin_password_v1';
@@ -1619,8 +1619,8 @@ export const AdminBuilder: React.FC<AdminBuilderProps> = ({
             <div className="space-y-3">
               <label className="block text-xs font-bold text-stone-300">
                 {language === 'ro'
-                  ? 'Link către transmisiune live sau playlist YouTube:'
-                  : 'Ссылка на YouTube-трансляцию, видео или плейлист:'}
+                  ? 'Link YouTube (live, video, playlist) sau link direct la radio MP3:'
+                  : 'Ссылка на YouTube (трансляция, видео, плейлист) или прямой MP3-поток радио:'}
               </label>
 
               <div className="flex flex-col sm:flex-row gap-2.5">
@@ -1671,6 +1671,35 @@ export const AdminBuilder: React.FC<AdminBuilderProps> = ({
               {/* URL Parser Feedback */}
               {(() => {
                 const parsed = parseYouTubeUrl(draftConfig.youtubeStreamUrl);
+                if (parsed.type === 'audio') {
+                  return (
+                    <div className="flex items-center justify-between flex-wrap gap-2 text-xs px-3.5 py-2 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 font-mono">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />
+                        <span className="truncate">
+                          {language === 'ro' ? 'Radio MP3 direct (HTML5 Audio)' : 'Прямое радио MP3 (HTML5 Audio)'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewingAudio(!previewingAudio)}
+                        className="text-amber-300 hover:text-amber-200 underline flex items-center gap-1 cursor-pointer"
+                      >
+                        {previewingAudio ? (
+                          <>
+                            <Square className="w-3.5 h-3.5" />
+                            <span>{language === 'ro' ? 'Oprește proba' : 'Остановить тест'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <Play className="w-3.5 h-3.5" />
+                            <span>{language === 'ro' ? 'Ascultă probă' : 'Проверить звук'}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  );
+                }
                 if (parsed.type === 'video' || parsed.type === 'playlist') {
                   return (
                     <div className="flex items-center justify-between flex-wrap gap-2 text-xs px-3.5 py-2 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 font-mono">
@@ -1730,6 +1759,30 @@ export const AdminBuilder: React.FC<AdminBuilderProps> = ({
               {/* Audio Preview iframe if active */}
               {previewingAudio && (() => {
                 const parsed = parseYouTubeUrl(draftConfig.youtubeStreamUrl);
+                if (parsed.type === 'audio' && parsed.streamUrl) {
+                  return (
+                    <div className="p-3 rounded-2xl bg-stone-950 border border-amber-500/40 space-y-2">
+                      <div className="flex items-center justify-between text-xs text-amber-300 font-bold">
+                        <span className="flex items-center gap-1.5">
+                          <Radio className="w-3.5 h-3.5 animate-pulse text-amber-400" />
+                          <span>
+                            {language === 'ro'
+                              ? 'Previzualizare audio în cabinet (sunet de probă):'
+                              : 'Прослушивание звука в админке (тест):'}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewingAudio(false)}
+                          className="text-stone-400 hover:text-white"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <audio src={parsed.streamUrl} controls autoPlay className="w-full h-10" />
+                    </div>
+                  );
+                }
                 if (parsed.embedUrl) {
                   return (
                     <div className="p-3 rounded-2xl bg-stone-950 border border-amber-500/40 space-y-2">
@@ -1817,6 +1870,76 @@ export const AdminBuilder: React.FC<AdminBuilderProps> = ({
                     {v}% {v <= 25 ? (language === 'ro' ? '(Fin)' : '(Тихий фон)') : v >= 70 ? (language === 'ro' ? '(Viu)' : '(Громко)') : (language === 'ro' ? '(Optim)' : '(Оптимально)')}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* Christmas radio presets (direct MP3 streams, work on legacy LG NetCast) */}
+            <div className="space-y-3">
+              <span className="text-xs font-bold text-stone-300 flex items-center gap-1.5">
+                <span>🎄</span>
+                <span>
+                  {language === 'ro'
+                    ? 'Radio de Crăciun (MP3 direct, 1-click):'
+                    : 'Рождественское радио (прямой MP3, выбор в 1 клик):'}
+                </span>
+              </span>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {CHRISTMAS_RADIO_PRESETS.map((preset) => {
+                  const isSelected = draftConfig.youtubeStreamUrl === preset.url;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const next = {
+                          ...draftConfig,
+                          youtubeStreamUrl: preset.url,
+                          youtubeStreamEnabled: true,
+                        };
+                        updateDraft(next);
+                        persistConfigToCloud(
+                          next,
+                          language === 'ro'
+                            ? `🎄 Radio selectat: ${preset.name.ro}`
+                            : `🎄 Радио выбрано: ${preset.name.ru}`
+                        );
+                        sendTvCommand({
+                          type: 'SET_YOUTUBE_MUSIC',
+                          enabled: true,
+                          url: preset.url,
+                          volume: next.youtubeVolume,
+                        });
+                      }}
+                      className={`p-3 rounded-2xl border text-left transition flex flex-col gap-2 cursor-pointer ${
+                        isSelected
+                          ? 'bg-rose-950/30 border-rose-400 ring-2 ring-rose-400/40 shadow-lg'
+                          : 'bg-stone-950 hover:bg-stone-850 border-stone-800 hover:border-stone-700'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-12 h-9 rounded-lg shrink-0 border border-stone-800 bg-emerald-950 flex items-center justify-center text-lg">
+                          🎄
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{preset.name.ru}</div>
+                          <div className="text-[10px] text-stone-400 truncate">
+                            {language === 'ro' ? preset.genre.ro : preset.genre.ru}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-stone-800/80">
+                        <span className="flex items-center gap-1 text-[10px] font-mono text-emerald-400 font-semibold">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          <span>24/7 MP3 · 128k</span>
+                        </span>
+                        <span className={`text-[10px] font-bold ${isSelected ? 'text-rose-300' : 'text-stone-400'}`}>
+                          {isSelected ? (language === 'ro' ? '✓ Activ' : '✓ Выбран') : (language === 'ro' ? 'Selectează' : 'Выбрать')}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

@@ -1073,6 +1073,21 @@ export const TvMenuBoard: React.FC<TvMenuBoardProps> = ({
           />
         </div>
       )}
+
+      {/* Direct radio stream (MP3/Icecast) for the React fallback screen */}
+      {boardConfig.youtubeStreamEnabled &&
+        !isMusicMuted &&
+        parsedYoutube.type === 'audio' &&
+        parsedYoutube.streamUrl && (
+          <audio
+            key={parsedYoutube.id}
+            src={parsedYoutube.streamUrl}
+            autoPlay
+            ref={(el) => {
+              if (el) el.volume = Math.max(0, Math.min(1, (boardConfig.youtubeVolume ?? 50) / 100));
+            }}
+          />
+        )}
     </div>
   );
 };

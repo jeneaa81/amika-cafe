@@ -1,11 +1,64 @@
 // YouTube background streaming helper and URL parser for Amika Cafe TV Menu Board
 
 export interface ParsedYouTubeTarget {
-  type: 'video' | 'playlist' | 'invalid';
+  type: 'video' | 'playlist' | 'audio' | 'invalid';
   id: string | null;
   embedUrl: string | null;
   canonicalUrl: string | null;
+  /** Direct HTTPS MP3/Icecast stream (type === 'audio'). Played via native <audio>. */
+  streamUrl?: string | null;
 }
+
+export interface RadioPreset {
+  id: string;
+  name: { ro: string; ru: string };
+  genre: { ro: string; ru: string };
+  /** Direct HTTPS audio/mpeg stream (works on legacy LG NetCast without MSE). */
+  url: string;
+}
+
+/**
+ * Christmas radio streams, verified 2026-12-11: audio/mpeg 128 kbps, TLS 1.2, DigiCert/LE chain.
+ * Order = order shown in admin (first = default pick).
+ */
+export const CHRISTMAS_RADIO_PRESETS: RadioPreset[] = [
+  {
+    id: 'xmas-181-standards',
+    name: { ro: '181.FM Christmas Standards', ru: '181.FM Christmas Standards' },
+    genre: {
+      ro: 'Jazz vocal de Crăciun clasic (Sinatra, Nat King Cole)',
+      ru: 'Винтажный рождественский джаз и крунеры',
+    },
+    url: 'https://listen.181fm.com/181-xstandards_128k.mp3',
+  },
+  {
+    id: 'xmas-181-smooth-jazz',
+    name: { ro: '181.FM Christmas Smooth Jazz', ru: '181.FM Christmas Smooth Jazz' },
+    genre: {
+      ro: 'Smooth jazz instrumental de Crăciun',
+      ru: 'Мягкий инструментальный рождественский джаз',
+    },
+    url: 'https://listen.181fm.com/181-xsmooth_128k.mp3',
+  },
+  {
+    id: 'xmas-fm-classical',
+    name: { ro: 'Christmas FM Classical', ru: 'Christmas FM Classical' },
+    genre: {
+      ro: 'Colinde orchestrale și acustice, fără reclame',
+      ru: 'Оркестровая и акустическая рождественская классика, без рекламы',
+    },
+    url: 'https://christmasfm.cdnstream1.com/2549_128.mp3',
+  },
+  {
+    id: 'xmas-klassik-radio',
+    name: { ro: 'Klassik Radio Christmas', ru: 'Klassik Radio Christmas' },
+    genre: {
+      ro: 'Pian și instrumental festiv european',
+      ru: 'Европейский праздничный инструментал и рояль',
+    },
+    url: 'https://stream.klassikradio.de/christmas/mp3-128/www.klassikradio.de/',
+  },
+];
 
 export interface YouTubePreset {
   id: string;
@@ -123,6 +176,17 @@ export function parseYouTubeUrl(input?: string | null): ParsedYouTubeTarget {
       id: videoId,
       embedUrl: `https://www.youtube.com/embed/${videoId}?autoplay=1&mute=0&controls=0&playsinline=1&enablejsapi=1&loop=1${extraPlaylist}`,
       canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
+    };
+  }
+
+  // 3. Direct audio stream (any non-YouTube http(s) URL) -> native <audio> on the TV
+  if (/^https?:\/\/\S+$/i.test(str) && !/youtube\.com|youtu\.be/i.test(str)) {
+    return {
+      type: 'audio',
+      id: `audio:${str}`,
+      embedUrl: null,
+      canonicalUrl: str,
+      streamUrl: str,
     };
   }
 
