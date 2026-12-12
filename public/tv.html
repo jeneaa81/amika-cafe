@@ -1465,6 +1465,34 @@
       ]
     };
 
+    // Music choice made remotely (admin/barista commands) survives page reloads and TV reboots even when
+    // the cloud config is unreachable. It yields to any cloud config that is newer than the override.
+    var MUSIC_OVERRIDE_KEY = 'amika_tv_music_override';
+
+    function saveMusicOverride() {
+      try {
+        localStorage.setItem(MUSIC_OVERRIDE_KEY, JSON.stringify({
+          enabled: !!boardConfig.youtubeStreamEnabled,
+          url: boardConfig.youtubeStreamUrl || '',
+          volume: typeof boardConfig.youtubeVolume === 'number' ? boardConfig.youtubeVolume : 50,
+          at: new Date().getTime()
+        }));
+      } catch (e) {}
+    }
+
+    function applyMusicOverride() {
+      try {
+        var raw = localStorage.getItem(MUSIC_OVERRIDE_KEY);
+        if (!raw) return;
+        var ov = JSON.parse(raw);
+        if (!ov || typeof ov.at !== 'number' || !ov.url) return;
+        if (boardConfig.updatedAt && boardConfig.updatedAt > ov.at) return; // cloud is newer
+        boardConfig.youtubeStreamEnabled = !!ov.enabled;
+        boardConfig.youtubeStreamUrl = ov.url;
+        if (typeof ov.volume === 'number') boardConfig.youtubeVolume = ov.volume;
+      } catch (e) {}
+    }
+
     // Load saved custom config from TV localStorage
     function loadSavedConfig() {
       try {
@@ -1476,6 +1504,7 @@
           }
         }
       } catch (e) {}
+      applyMusicOverride();
 
       if (boardConfig.themeMode) {
         currentThemeMode = boardConfig.themeMode;
@@ -1492,6 +1521,7 @@
       if (!cfg || !cfg.coffeeItems || !cfg.dessertItems || !cfg.slides) return;
       var changed = (!boardConfig.updatedAt || cfg.updatedAt !== boardConfig.updatedAt);
       boardConfig = cfg;
+      applyMusicOverride();
       hasSyncedFromCloud = true;
       updateCloudIndicator();
       try {
@@ -1709,7 +1739,7 @@
     // panel can see what is happening on the TV without anyone being in the cafe.
     // Keep TV_BUILD in sync with EXPECTED_TV_BUILD in src/utils/tvTelemetry.ts
     // (enforced by scripts/verify_tv.cjs).
-    var TV_BUILD = '2026.12.11-xmas-2';
+    var TV_BUILD = '2026.12.11-xmas-3';
     var TV_STATUS_TOPIC = 'amika_cricova_tv_status';
     var TV_STATUS_ENDPOINTS = [
       'https://ntfy.adminforge.de/' + TV_STATUS_TOPIC,
@@ -3025,6 +3055,7 @@
         if (typeof cmd.volume === 'number') {
           boardConfig.youtubeVolume = cmd.volume;
         }
+        saveMusicOverride();
         syncYouTubeMusic();
         scheduleTvStatus('cmd_music');
       } else if (cmd.type === 'RESTART_MUSIC') {
